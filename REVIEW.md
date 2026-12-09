@@ -32,47 +32,67 @@ Checked: `python3 -m py_compile` on every module, plus a scan for undefined name
 | B8 | `filter_store.py` | Stores naive local `datetime.now()`. It works, but `dt_util.now()` (aware) would be consistent with the rest. | Consistency, correct around DST changes. | A storage format change needs a migration of existing values. |
 | B9 | `controller.py` `_compute_target` | Night mode ignores sensor demand completely (target = night/default level, capped by night max), so high humidity or CO2 at night does not raise the fan. | Clarify whether this is intended. | Changes ventilation behaviour at night. |
 
-## (c) Entity scope – dashboard `dashboard-luftungsanlage`, view 0 "Overview" (`smart-kwl`)
+## (c) Entity scope – dashboard `wohnzimmer-display` (redone 2026-12-09)
 
-✔ = used on view 0, ✘ = not used there.
+`wohnzimmer-display` is the **only** consumer this scope is checked against. The dashboards `dashboard-luftungsanlage` and `smart-pool` are obsolete and are no reason to keep anything.
 
-| Entity | Used | Notes |
+How it was checked (read-only): the full dashboard config (config hash `fd3ea22c9da4f972`, 8 views, all cards are `custom:button-card` templates `homio_*`) plus the inline dashboard JS resources the templates call. The cards render through `window.HM.*` functions, which are defined in the inline resource "HM – shared logic for the Wohnzimmer wall dashboard" and extended by "HMR" (route popup, overrides `HM.poolMini`/`HM.winter`). "HMK" (kids' dashboards), "HMA" (cars) and the football card have no Smart KWL references. Both `triggers_update` lists and the JS were searched for every entity ID and every attribute this integration creates.
+
+Consumers on `wohnzimmer-display`:
+- `HM.KWL` (level + reason): used by `homio_klima` (Wohnzimmer view, "Lüftung" tile), `homio_head_lueftung` (Lüftung header) and `HM.lueftung`.
+- `HM.lueftung`: the `homio_lueftung_body` card on view `lueftung`.
+- `HM.alerts`: the notices list (`homio_hinweise`, `homio_meldungen_pop`) – filter reminder at ≥ 90 days.
+- The current level shown everywhere is the Vallox entity `sensor.vallox_rs485_ventilation_vallox_fan_speed`, not an entity of this integration.
+
+✔ = used on `wohnzimmer-display`, ✘ = not used. "trigger" = listed in a `triggers_update`, "JS" = read in a template/`HM` function.
+
+| Entity | Used | Where / what is read |
 |---|---|---|
-| `sensor.target_fan_level` | ✔ | gauge + graph |
-| `sensor.target_fan_percentage` | ✘ | duplicate of the level, as % |
-| `sensor.humidity_combined` | ✔ | |
-| `sensor.humidity_low` / `sensor.humidity_high` | ✘ | configured thresholds of the worst sensor |
-| `sensor.co2_combined` | ✔ | |
-| `sensor.co2_low` / `sensor.co2_high` | ✘ | configured thresholds |
-| `sensor.check_log` | ✔ | state + attributes `target_level`, `default_level`, `last_reason`, `change_history` |
-| ↳ attributes `base_level`, `summer_heat_active`, `last_check_lines`, `check_history` | ✘ | debug only |
-| `sensor.incoming_temperature`, `sensor.outgoing_temperature`, `sensor.outside_temperature`, `sensor.exhaust_temperature` | ✔ | mirrors of the Vallox sensors |
-| `binary_sensor.ventilation_on` | ✔ | |
-| `binary_sensor.summer_mode_active` | ✔ | |
-| `binary_sensor.night_mode_active` | ✔ | |
-| `binary_sensor.smart_kwl_manual_override_active` | ✔ | |
-| `sensor.smart_kwl_manual_override_until` | ✔ | |
-| `sensor.smart_kwl_manual_override_level` | ✘ | same information as the number while active |
+| `sensor.target_fan_level` | ✔ | JS `HM.lueftung` ("· Ziel N" only when it differs from the Vallox level); trigger `homio_lueftung_body` |
+| `sensor.target_fan_percentage` | ✘ | |
+| `sensor.humidity_combined` | ✔ | JS `HM.lueftung` ("Luftfeuchte"); trigger |
+| `sensor.humidity_low` / `sensor.humidity_high` | ✘ | |
+| `sensor.co2_combined` | ✔ | JS `HM.lueftung`, `homio_head_lueftung`; triggers |
+| `sensor.co2_low` / `sensor.co2_high` | ✘ | |
+| `sensor.check_log` – **state** | ✘ | only listed as a trigger (re-render on every check); the state text itself is never shown |
+| ↳ attribute `last_reason` | ✔ | JS `HM.KWL` → reason text (Nachtmodus / Sommerkühlung / Luftfeuchte / CO₂ / Grundlüftung) |
+| ↳ attribute `change_history` | ✔ | JS `HM.lueftung` "Letzte Änderungen": first 5 entries, fields `at`, `before_level`, `after_level`, `reason` |
+| ↳ attributes `target_level`, `default_level`, `base_level`, `summer_heat_active`, `last_check_lines`, `check_history` | ✘ | |
+| `sensor.outside_temperature`, `sensor.incoming_temperature`, `sensor.outgoing_temperature`, `sensor.exhaust_temperature` | ✔ | JS `HM.lueftung` (Außenluft / Zuluft / Abluft / Fortluft); triggers. Mirrors of the Vallox sensors (see B5) |
+| `binary_sensor.ventilation_on` | ✔ | JS `HM.KWL` → "läuft/aus", header "aktiv/aus" (not in any trigger list) |
+| `binary_sensor.summer_mode_active` | ✔ | JS `HM.lueftung` "Sommermodus" (not in any trigger list) |
+| `binary_sensor.night_mode_active` | ✔ | JS `HM.lueftung` "Nachtmodus" (not in any trigger list) |
+| `binary_sensor.smart_kwl_manual_override_active` | ✔ | JS `HM.KWL`, `HM.lueftung` (shows Start vs. Cancel button); triggers |
+| `sensor.smart_kwl_manual_override_until` | ✔ | JS `HM.KWL` → "Manuell bis HH:MM" (not in any trigger list) |
+| `sensor.smart_kwl_manual_override_level` | ✘ | the dashboard reads the number entity instead |
 | `sensor.smart_kwl_external_manual_hold` | ✘ | |
-| `number.smart_kwl_manual_override_level`, `number.smart_kwl_manual_override_duration` | ✔ | |
-| `button.smart_kwl_apply_manual_override`, `button.smart_kwl_cancel_manual_override` | ✔ | |
-| `button.smart_kwl_filters_cleaned` | ✔ | |
-| `sensor.smart_kwl_filter_days_since_cleaning` | ✔ | |
-| `sensor.smart_kwl_filter_last_cleaned` | ✔ | |
-| `sensor.smart_kwl_filter_days_remaining` | ✘ | derived from the Vallox service counter (`months × 30`) |
-| `sensor.smart_kwl_filter_months_remaining` | ✘ | copy of the Vallox service counter (the dashboard uses the Vallox sensor directly) |
-| `sensor.smart_kwl_filter_cleaning_status` | ✘ | |
-| `sensor.smart_kwl_filter_lifetime_source` | ✘ | only shows the configured entity ID |
-| `fan.manual_fan_level` | ✘ | exposed to Assist (conversation); see B3 |
+| `number.smart_kwl_manual_override_level` | ✔ | JS `HM.lueftung` +/- buttons (`number.set_value`, 1–8); trigger |
+| `number.smart_kwl_manual_override_duration` | ✔ | JS `HM.lueftung` +/- buttons (`number.set_value`, 1–24 h); trigger |
+| `button.smart_kwl_apply_manual_override` | ✔ | "Start Override" (`button.press`) |
+| `button.smart_kwl_cancel_manual_override` | ✔ | "Zurück auf Automatik" (`button.press`, only shown while an override is active; the entity is `unavailable` otherwise) |
+| `button.smart_kwl_filters_cleaned` | ✔ | "Filter gereinigt" (`button.press`) |
+| `sensor.smart_kwl_filter_days_since_cleaning` | ✔ | JS `HM.lueftung` filter panel, `HM.alerts` reminder at ≥ 90 days; triggers |
+| `sensor.smart_kwl_filter_last_cleaned` | ✔ | JS `HM.lueftung` "(DD.MM.YYYY)" next to the days (state only) |
+| `sensor.smart_kwl_filter_days_remaining` | ✘ | |
+| `sensor.smart_kwl_filter_months_remaining` | ✘ | |
+| `sensor.smart_kwl_filter_cleaning_status` | ✘ | the dashboard computes its own 90-day threshold |
+| `sensor.smart_kwl_filter_lifetime_source` | ✘ | |
+| `fan.manual_fan_level` | ✘ | not on the dashboard; possibly used by Assist/voice (see B3) |
 
-### Removal / simplification candidates (no changes made yet)
+Services: this integration registers no services (no `services.yaml`), so there is nothing to check there.
 
-1. Remove `sensor.target_fan_percentage`, `sensor.humidity_low/high`, `sensor.co2_low/high` (5 entities). If the thresholds are still wanted for debugging, move them into attributes of `sensor.check_log`.
-2. Remove `sensor.smart_kwl_filter_lifetime_source`, `sensor.smart_kwl_filter_months_remaining` and `sensor.smart_kwl_filter_days_remaining`. The dashboard already shows `sensor.vallox_rs485_ventilation_ventilation_service_counter` directly. `sensor.smart_kwl_filter_cleaning_status` could become an attribute of `filter_days_since_cleaning`.
-3. Remove `sensor.smart_kwl_manual_override_level` and `sensor.smart_kwl_external_manual_hold`, or merge them into attributes of `binary_sensor.smart_kwl_manual_override_active`.
-4. Decide on `fan.manual_fan_level`: it is exposed to Assist, so it may be used by voice. Keep it if so (and fix B3); otherwise remove it.
-5. Drop the debug attributes `check_history`/`last_check_lines` (or put them behind a debug option). Together with A7 this removes most of the per-check work.
-6. Logic simplification: the legacy "external increase/decrease hold" (`_external_increase_*`, `_external_decrease_*`) is never armed. Only the hardware override sets holds, and every path that could set them was removed. The branches in `_apply_manual_constraints` that handle them are dead and can be deleted, along with the `increase`/`decrease` values of `external_manual_hold`. As a result, the option `manual_increase_hold_hours` (config flow: "manual increase hold hours") is imported by the controller but never used. The hardware override always uses `manual_override_default_hours`. Either remove the option or use it for the hardware hold. This needs a decision.
-7. `_compute_target` reads options/data about 15 times per run via `_config()`. Caching the parsed config once in `__init__` is enough, because the entry is reloaded on any options change.
+Summary: 20 of 32 entities are used. Of `sensor.check_log` only the attributes `last_reason` and `change_history` are used, not the state and not the other 6 attributes. Compared with the old `dashboard-luftungsanlage` scope, the `check_log` attributes `target_level` and `default_level` are no longer needed; everything else stays the same.
 
-Net effect if 1–3 are accepted: about 10 fewer entities, all removed ones unused on the dashboard. A release with these removals needs "Dashboard notes" listing each removed entity.
+### Removal / simplification candidates (suggestions only, no changes made)
+
+1. **Remove 5 unused diagnostic sensors:** `sensor.target_fan_percentage`, `sensor.humidity_low`, `sensor.humidity_high`, `sensor.co2_low`, `sensor.co2_high`. If the thresholds are still wanted for debugging, put them into `sensor.check_log` attributes.
+2. **Remove 4 unused filter sensors:** `sensor.smart_kwl_filter_days_remaining`, `sensor.smart_kwl_filter_months_remaining`, `sensor.smart_kwl_filter_cleaning_status`, `sensor.smart_kwl_filter_lifetime_source`. The Wohnzimmer dashboard does not show the Vallox service counter at all and applies its own 90-day rule to `filter_days_since_cleaning`. If they are removed, the service-counter tracking in the controller (`filter_lifetime_entity`, months × 30) can go too, unless a reminder threshold should move into the integration.
+3. **Remove 2 unused override sensors:** `sensor.smart_kwl_manual_override_level` (the dashboard uses the number entity) and `sensor.smart_kwl_external_manual_hold` (always `none`; see 6).
+4. **Slim down `sensor.check_log`:** keep `last_reason` and `change_history` (the dashboard needs `at`, `before_level`, `after_level`, `reason` per entry, and only 5 entries; 50 are kept). Drop `target_level` (= `sensor.target_fan_level`), `default_level`, `base_level`, `summer_heat_active`, `last_check_lines` and `check_history`, or put the debug lists behind a debug option (B7). The long state string is not shown; it could become the short reason. Keep the state changing on each check, because the dashboard uses `check_log` as a re-render trigger, or add `sensor.target_fan_level` instead.
+5. **`fan.manual_fan_level`:** not on the dashboard. Keep it only if it is used by voice/Assist or automations (then fix B3); otherwise remove it. Needs a decision.
+6. **Dead logic (unchanged from the first review):** the legacy external increase/decrease hold is never armed. Remove its branches in `_apply_manual_constraints`, the `external_manual_hold` values and the unused option `manual_increase_hold_hours`, or use that option for the hardware hold. Needs a decision.
+7. **Temperature mirrors (B5):** all four are shown, so keep them, or point the dashboard at the Vallox source sensors directly and remove the mirrors (dashboard edit needed). The mirrors only refresh about every 60 s.
+8. **Dashboard side (not integration code):** `binary_sensor.ventilation_on`, `summer_mode_active`, `night_mode_active` and `sensor.smart_kwl_manual_override_until` are read but not listed in any `triggers_update`. They usually change together with `sensor.check_log` and are refreshed that way, but adding them would make the cards update reliably.
+9. `_compute_target` reads options/data about 15 times per run via `_config()`. Caching the parsed config once is enough, because the entry is reloaded on any options change.
+
+Net effect if 1–4 are accepted: 11 fewer entities and 6 fewer `check_log` attributes, with no visible change on `wohnzimmer-display`. A release with these removals needs "Dashboard notes" listing each removed entity and attribute.
