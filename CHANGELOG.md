@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2] - 2026-12-09 – Process test release
+
+### Changed
+- Process test release, no functional changes.
+
+### Dashboard notes
+- No new, renamed or removed entities.
+
 ## [0.5.1] - 2026-12-09 – Process test release
 
 ### Changed
