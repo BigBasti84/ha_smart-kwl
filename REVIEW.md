@@ -94,5 +94,6 @@ Summary: 20 of 32 entities are used. Of `sensor.check_log` only the attributes `
 7. **Temperature mirrors (B5):** all four are shown, so keep them, or point the dashboard at the Vallox source sensors directly and remove the mirrors (dashboard edit needed). The mirrors only refresh about every 60 s.
 8. **Dashboard side (not integration code):** `binary_sensor.ventilation_on`, `summer_mode_active`, `night_mode_active` and `sensor.smart_kwl_manual_override_until` are read but not listed in any `triggers_update`. They usually change together with `sensor.check_log` and are refreshed that way, but adding them would make the cards update reliably.
 9. `_compute_target` reads options/data about 15 times per run via `_config()`. Caching the parsed config once is enough, because the entry is reloaded on any options change.
+10. **Bundled dashboards:** `dashboard/smart_kwl_checks_card.yaml` and `dashboard/smart_kwl_mushroom_dashboard*.yaml` (v1–v3) are old layouts and are obsolete with `wohnzimmer-display`. They can be removed from the repo; `custom_components/smart_kwl/www/smart_kwl_diagram.svg` too, if nothing else uses it.
 
 Net effect if 1–4 are accepted: 11 fewer entities and 6 fewer `check_log` attributes, with no visible change on `wohnzimmer-display`. A release with these removals needs "Dashboard notes" listing each removed entity and attribute.
