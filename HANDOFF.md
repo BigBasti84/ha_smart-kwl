@@ -9,6 +9,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Released: 2026-12-09
 - Changes and entity changes: `CHANGELOG.md` → `## [0.5.0]` → "Dashboard notes"
 - Home Assistant update entity: `update.smart_kwl_update`
+- Installed in HA (2026-12-09 16:06): OK – installed_version v0.5.0; no entities listed in Dashboard notes; no errors from smart_kwl (only startup warnings that source entities were not yet available)
 
 ## Code requests
 
