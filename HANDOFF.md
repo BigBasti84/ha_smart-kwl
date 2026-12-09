@@ -9,6 +9,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Released: 2026-12-09
 - Changes and entity changes: `CHANGELOG.md` → `## [0.6.1]` → "Dashboard notes"
 - Home Assistant update entity: `update.smart_kwl_update`
+- Installed in HA (2026-12-09 20:21): OK – installed_version v0.6.1, one restart. `sensor.target_fan_level` (2), `sensor.smart_kwl_manual_override_until` and `sensor.smart_kwl_filter_last_cleaned` (04-12-2026) load again; all kept entities from the v0.6.0 Dashboard notes are available (`sensor.check_log`, `binary_sensor.smart_kwl_manual_override_active`, `number.smart_kwl_manual_override_level/_duration`, `sensor.smart_kwl_filter_days_since_cleaning`, `sensor.humidity_combined`, `sensor.co2_combined`, the 4 temperature mirrors); `button.smart_kwl_cancel_manual_override` is unavailable by design (no active override). No `AttributeError`/`hass is None` errors from smart_kwl after the restart; only 2 startup warnings (`sensor.weather_station_kohlendioxid`, `climate.vallox_rs485_ventilation_ventilation` not loaded yet). Note: `sensor.smart_kwl_manual_override_until` shows the old end time 2026-12-08T20:35 (restored last value) while no override is active.
 
 ## Code requests
 
