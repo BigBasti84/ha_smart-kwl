@@ -1,7 +1,9 @@
 {
   "domain": "smart_kwl",
   "name": "Smart KWL",
-  "codeowners": [],
+  "codeowners": [
+    "@BigBasti84"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/BigBasti84/ha_smart-kwl",
