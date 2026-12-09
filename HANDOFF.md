@@ -5,11 +5,10 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 ## Last release
 
 - Integration: Smart KWL (`smart_kwl`)
-- Version: v0.5.2
+- Version: v0.6.0
 - Released: 2026-12-09
-- Changes and entity changes: `CHANGELOG.md` → `## [0.5.2]` → "Dashboard notes"
+- Changes and entity changes: `CHANGELOG.md` → `## [0.6.0]` → "Dashboard notes"
 - Home Assistant update entity: `update.smart_kwl_update`
-- Installed in HA (2026-12-09 16:25): OK – installed_version v0.5.2; no entities listed in Dashboard notes; no errors from smart_kwl (only startup warnings that source entities were not yet available)
 
 ## Code requests
 
@@ -80,3 +79,7 @@ _No open requests._
      - No functional change beyond these items. **No release, no version bump, no install** – the release follows after all changes are done.
    - Why: User decisions on the code review (2026-12-09): optimize code, keep only what `wohnzimmer-display` needs, make hardware button presses behave like a manual override.
    - Done when: changes committed and pushed to `main` without a tag, validation green, REVIEW.md marked per item (done / not done + reason), CHANGELOG has an `## [Unreleased]` section with "Dashboard notes" listing every removed entity and attribute; request moved to "Done" with "no release".
+7. **2026-12-09: Release v0.6.0 – code review cleanup** — Done in v0.6.0. Released 2026-12-09 (manifest 0.6.0, CHANGELOG `## [0.6.0]`); install result under "Last release".
+   - What: Release everything on `main` since v0.5.2 as **v0.6.0** following CLAUDE.md: `manifest.json` version `0.6.0`, turn `## [Unreleased]` in CHANGELOG into `## [0.6.0] - <release date>` (keep the complete Dashboard notes), tag, push, Release workflow. Then install via Marketplace, restart HA and verify as usual. Entity check: the removed entities from the Dashboard notes are gone from the registry, all kept entities are available. No Dashboard line: Claude chat handles the dashboards.
+   - Why: The user approved the release (2026-12-09 19:46); Claude chat builds the new dashboards right after the install.
+   - Done when: v0.6.0 GitHub release exists, Validate + Release workflows passed, HA shows installed_version v0.6.0, the integration is loaded without errors, "Last release" says "Installed in HA (...): OK" with the entity check result.

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] – Cleanup per code review decisions
+## [0.6.0] - 2026-12-09 – Cleanup per code review decisions
 
 ### Changed
 - A fan level change on the physical control unit now starts the same timed manual override as the dashboard button: fixed level, duration from the option "Override duration after a fan level change on the control unit" (`manual_increase_hold_hours`, default 2 h), survives HA restarts, cancel button returns to automatic. Increase and decrease behave the same (before: the level was only a floor). A new press replaces an active override.
