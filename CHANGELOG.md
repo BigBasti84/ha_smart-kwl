@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0] - 2026-12-09 – Marker release: maintenance via Claude Code
+
+### Changed
+- Maintenance of ha_smart-kwl is now done through Claude Code; this release marks that switch. No functional changes to the integration.
+- CI: HACS validation and hassfest run on every push to `main`; GitHub releases are created by a tag-based release workflow that is gated on both validations.
+- Added MIT license.
+- Added `HANDOFF.md` for the hand-off between code releases and Home Assistant installs/dashboards.
+- Every release now requires a `### Dashboard notes` section in the CHANGELOG.
+
+### Dashboard notes
+- No new, renamed or removed entities.
+
 ## [0.2.2] - 2026-05-22
 ### Fixed
 - Added summer-heat base-speed handling: when outside air is hotter than incoming air by the configured delta, the controller lowers the default fan base level to the configured summer heat level.
