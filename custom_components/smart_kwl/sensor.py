@@ -96,7 +96,13 @@ class SmartKwlBaseEntity(RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        await self._async_prepare()
+        # Register last: if anything above raises, HA aborts adding the entity
+        # and no listener may stay behind (it would run with hass = None).
         self._remove_listener = self._controller.add_listener(self._handle_controller_update)
+
+    async def _async_prepare(self) -> None:
+        """Subclass hook: restore state, subscribe to sources (before the controller listener)."""
 
     async def async_will_remove_from_hass(self) -> None:
         if self._remove_listener:
@@ -106,11 +112,17 @@ class SmartKwlBaseEntity(RestoreEntity):
 
     @callback
     def _handle_controller_update(self) -> None:
+        if self.hass is None:
+            # Entity was never added (or already removed): nothing to write.
+            return
         self.async_write_ha_state()
 
 
 class SmartKwlStatusSensor(SmartKwlBaseEntity, SensorEntity):
     """Expose one controller status value as a sensor."""
+
+    # Defaults: only set per instance when passed, so they must exist on the class.
+    _attr_state_class: SensorStateClass | None = None
 
     def __init__(
         self,
@@ -133,12 +145,11 @@ class SmartKwlStatusSensor(SmartKwlBaseEntity, SensorEntity):
         if state_class is not None:
             self._attr_state_class = state_class
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
+    async def _async_prepare(self) -> None:
         state = await self.async_get_last_state()
         if state is not None and state.state not in {"unknown", "unavailable", "none"}:
             restored: Any = state.state
-            if self._attr_state_class is not None:
+            if getattr(self, "_attr_state_class", None) is not None:
                 # Numeric sensors need a number, not the stored state string.
                 try:
                     restored = float(restored)
@@ -202,14 +213,15 @@ class SmartKwlTemperatureSensor(SmartKwlBaseEntity, SensorEntity):
         super().__init__(controller, entry, name, unique_suffix)
         self._source_entity = source_entity
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
+    async def _async_prepare(self) -> None:
         self.async_on_remove(
             async_track_state_change_event(self.hass, [self._source_entity], self._handle_source_change)
         )
 
     @callback
     def _handle_source_change(self, _event: Event) -> None:
+        if self.hass is None:
+            return
         self.async_write_ha_state()
 
     @property

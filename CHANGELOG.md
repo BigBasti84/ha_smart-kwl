@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.1] - 2026-12-09 – Fix sensor load error
+
+### Fixed
+- `sensor.target_fan_level`, `sensor.smart_kwl_manual_override_until` and `sensor.smart_kwl_filter_last_cleaned` failed to load in 0.6.0 (`AttributeError: 'SmartKwlStatusSensor' object has no attribute '_attr_state_class'` while restoring the last state). Status sensors without a state class now restore their last state normally.
+- Entities register their controller listener only after they were set up successfully, and ignore controller updates while they are not added (no more `RuntimeError: Attribute hass is None` after a failed entity setup). Applies to all sensor, binary sensor, number and button entities.
+
+### Added
+- Unit tests that create, add, update and remove every entity class (also without optional attributes); run in the Validate workflow.
+
+### Dashboard notes
+- No new, renamed or removed entities.
+
 ## [0.6.0] - 2026-12-09 – Cleanup per code review decisions
 
 ### Changed

@@ -65,6 +65,9 @@ class SmartKwlVentilationState(BinarySensorEntity):
 
     @callback
     def _handle_controller_update(self) -> None:
+        if self.hass is None:
+            # Entity was never added (or already removed): nothing to write.
+            return
         self.async_write_ha_state()
 
 
@@ -101,4 +104,7 @@ class SmartKwlModeState(BinarySensorEntity):
 
     @callback
     def _handle_controller_update(self) -> None:
+        if self.hass is None:
+            # Entity was never added (or already removed): nothing to write.
+            return
         self.async_write_ha_state()
