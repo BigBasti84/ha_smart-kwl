@@ -7,11 +7,11 @@ Smart KWL is a highly configurable Home Assistant custom integration that manage
 ## Highlights
 
 - Multi-sensor control for humidity and CO2 with per-sensor thresholds.
-- Dedicated Smart KWL manual fan entity with levels 1-8.
+- Timed manual override (dashboard buttons or the physical control unit).
 - Supports both fan targets and climate targets (fan_mode 1-8).
 - Fan levels are discrete and constrained to 1-8 in config flow.
 - Threshold wizard to set min/max for every selected humidity and CO2 sensor.
-- Detailed regular check log for troubleshooting and dashboard display.
+- Check log with the last reason and the last 5 level changes; optional detailed debug log.
 
 ## Requirements
 
@@ -70,18 +70,11 @@ These inputs only mirror values into Smart KWL entities for visibility. They do 
 - Exhaust extract temperature (rooms -> unit): extract air returning from rooms to the unit.
 - Outside ambient temperature (optional): independent outdoor reference sensor.
 
-## Fan Control Entity
+## Manual Override
 
-After setup, Smart KWL creates a dedicated fan entity:
-
-- Name: Manual Fan Level
-- Type: fan entity with preset levels 1..8
-- Purpose: lets you manually set a level directly from the UI
-
-Notes:
-
-- Manual changes are applied immediately.
-- Automatic control still runs on the configured interval and may adjust level afterward based on sensor demand and modes.
+- Dashboard: set `number.smart_kwl_manual_override_level` and `number.smart_kwl_manual_override_duration`, then press `button.smart_kwl_apply_manual_override`. `button.smart_kwl_cancel_manual_override` returns to automatic control.
+- Control unit: a fan level change made on the physical control unit starts the same timed override with the selected level for the duration in the option "Override duration after a fan level change on the control unit" (default 2 h).
+- While an override is active, `binary_sensor.smart_kwl_manual_override_active` is on and `sensor.smart_kwl_manual_override_until` shows the end time.
 
 ## Threshold Setup (Humidity and CO2)
 
@@ -92,21 +85,14 @@ For every selected humidity and CO2 sensor, Smart KWL asks for:
 
 This per-sensor threshold wizard allows independent min/max values for each sensor.
 
-## Dashboard Card
+## Check Log
 
-A ready card is available at dashboard/smart_kwl_checks_card.yaml.
-
-1. Open your dashboard.
-2. Add a Manual card.
-3. Paste the YAML from that file.
-
-It shows the latest check runs, sensor evaluations, and final actions.
+`sensor.check_log` changes on every check. Attributes: `last_reason` and `change_history` (last 5 level changes with `at`, `before_level`, `after_level`, `reason`). Turn on the option "Debug: keep detailed check log" to also get `last_check_lines` and `check_history`.
 
 ## Versioning and HACS Updates
 
 - Integration version is defined in custom_components/smart_kwl/manifest.json.
 - HACS updates are delivered through GitHub releases/tags.
-- Current development release: 0.2.2.
 
 Workflow for next updates:
 

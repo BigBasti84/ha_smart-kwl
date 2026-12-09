@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
@@ -20,6 +22,9 @@ from .const import (
     DOMAIN,
 )
 from .controller import SmartKwlController
+
+# Maximum length of a Home Assistant state string.
+MAX_STATE_LENGTH = 255
 
 
 @dataclass(slots=True)
@@ -46,24 +51,22 @@ async def async_setup_entry(
     controller: SmartKwlController = hass.data[DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = [
-        SmartKwlDiagnosticSensor(controller, entry, "Target Fan Level", "target_fan_level", "target_level"),
-        SmartKwlDiagnosticSensor(controller, entry, "Target Fan Percentage", "target_fan_percentage", "target_percentage"),
-        SmartKwlDiagnosticSensor(controller, entry, "Humidity Combined", "humidity_combined", "humidity_combined", "%"),
-        SmartKwlDiagnosticSensor(controller, entry, "Humidity Low", "humidity_low", "humidity_low", "%"),
-        SmartKwlDiagnosticSensor(controller, entry, "Humidity High", "humidity_high", "humidity_high", "%"),
-        SmartKwlDiagnosticSensor(controller, entry, "CO2 Combined", "co2_combined", "co2_combined", "ppm"),
-        SmartKwlDiagnosticSensor(controller, entry, "CO2 Low", "co2_low", "co2_low", "ppm"),
-        SmartKwlDiagnosticSensor(controller, entry, "CO2 High", "co2_high", "co2_high", "ppm"),
-        SmartKwlDiagnosticSensor(controller, entry, "Manual Override Level", "manual_override_level_status", "manual_override_level"),
-        SmartKwlDiagnosticSensor(controller, entry, "Manual Override Until", "manual_override_until", "manual_override_until"),
-        SmartKwlDiagnosticSensor(controller, entry, "External Manual Hold", "external_manual_hold", "external_manual_hold"),
+        SmartKwlStatusSensor(controller, entry, "Target Fan Level", "target_fan_level", "target_level"),
+        SmartKwlStatusSensor(
+            controller, entry, "Humidity Combined", "humidity_combined", "humidity_combined",
+            unit="%", device_class=SensorDeviceClass.HUMIDITY, state_class=SensorStateClass.MEASUREMENT,
+        ),
+        SmartKwlStatusSensor(
+            controller, entry, "CO2 Combined", "co2_combined", "co2_combined",
+            unit="ppm", device_class=SensorDeviceClass.CO2, state_class=SensorStateClass.MEASUREMENT,
+        ),
+        SmartKwlStatusSensor(controller, entry, "Manual Override Until", "manual_override_until", "manual_override_until"),
         SmartKwlCheckLogSensor(controller, entry),
-        SmartKwlFilterSensor(controller, entry, "Filter Days Since Cleaning", "filter_days_since_cleaning", "filter_days_since_cleaning", "d"),
-        SmartKwlFilterSensor(controller, entry, "Filter Days Remaining", "filter_days_remaining", "filter_days_remaining_life", "d"),
-        SmartKwlFilterSensor(controller, entry, "Filter Months Remaining", "filter_months_remaining", "filter_months_remaining"),
-        SmartKwlFilterSensor(controller, entry, "Filter Cleaning Status", "filter_cleaning_status", "filter_cleaning_status"),
-        SmartKwlFilterSensor(controller, entry, "Filter Last Cleaned", "filter_last_cleaned", "filter_last_cleaned"),
-        SmartKwlFilterSensor(controller, entry, "Filter Lifetime Source", "filter_lifetime_source", "filter_lifetime_entity"),
+        SmartKwlStatusSensor(
+            controller, entry, "Filter Days Since Cleaning", "filter_days_since_cleaning", "filter_days_since_cleaning",
+            unit="d", device_class=SensorDeviceClass.DURATION, state_class=SensorStateClass.MEASUREMENT,
+        ),
+        SmartKwlStatusSensor(controller, entry, "Filter Last Cleaned", "filter_last_cleaned", "filter_last_cleaned"),
     ]
 
     for cfg in TEMP_CONFIGS:
@@ -83,7 +86,6 @@ class SmartKwlBaseEntity(RestoreEntity):
         self._controller = controller
         self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_{unique_suffix}"
-        self._attr_object_id = f"{DOMAIN}_{unique_suffix}"
         self._attr_name = name
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -107,8 +109,8 @@ class SmartKwlBaseEntity(RestoreEntity):
         self.async_write_ha_state()
 
 
-class SmartKwlDiagnosticSensor(SmartKwlBaseEntity, SensorEntity):
-    """Expose controller diagnostics as sensors."""
+class SmartKwlStatusSensor(SmartKwlBaseEntity, SensorEntity):
+    """Expose one controller status value as a sensor."""
 
     def __init__(
         self,
@@ -118,18 +120,31 @@ class SmartKwlDiagnosticSensor(SmartKwlBaseEntity, SensorEntity):
         unique_suffix: str,
         status_key: str,
         unit: str | None = None,
+        device_class: SensorDeviceClass | None = None,
+        state_class: SensorStateClass | None = None,
     ) -> None:
         super().__init__(controller, entry, name, unique_suffix)
         self._status_key = status_key
         self._last_value: Any = None
         if unit is not None:
             self._attr_native_unit_of_measurement = unit
+        if device_class is not None:
+            self._attr_device_class = device_class
+        if state_class is not None:
+            self._attr_state_class = state_class
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         state = await self.async_get_last_state()
         if state is not None and state.state not in {"unknown", "unavailable", "none"}:
-            self._last_value = state.state
+            restored: Any = state.state
+            if self._attr_state_class is not None:
+                # Numeric sensors need a number, not the stored state string.
+                try:
+                    restored = float(restored)
+                except (TypeError, ValueError):
+                    restored = None
+            self._last_value = restored
 
     @property
     def native_value(self) -> Any:
@@ -141,10 +156,9 @@ class SmartKwlDiagnosticSensor(SmartKwlBaseEntity, SensorEntity):
 
 
 class SmartKwlCheckLogSensor(SmartKwlBaseEntity, SensorEntity):
-    """Expose the last 10 regular check results as text attributes."""
+    """Last check result; the state changes on every check (dashboard re-render trigger)."""
 
-    # Large, frequently changing debug lists: keep them in the live state for
-    # dashboards, but do not write them to the recorder database on every check.
+    # Keep the lists out of the recorder database; they stay in the live state.
     _unrecorded_attributes = frozenset({"last_check_lines", "check_history", "change_history"})
 
     def __init__(self, controller: SmartKwlController, entry: ConfigEntry) -> None:
@@ -152,24 +166,30 @@ class SmartKwlCheckLogSensor(SmartKwlBaseEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        return str(self._controller.status.get("last_action_line") or "no_checks_yet")
+        status = self._controller.status
+        at = status.get("last_check_at")
+        action = status.get("last_action_line") or "no_checks_yet"
+        value = f"{at} | {action}" if at else str(action)
+        return value[:MAX_STATE_LENGTH]
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {
-            "target_level": self._controller.status.get("target_level"),
-            "default_level": self._controller.status.get("default_level"),
-            "base_level": self._controller.status.get("base_level"),
-            "summer_heat_active": self._controller.status.get("summer_heat_active"),
-            "last_reason": self._controller.status.get("last_reason"),
-            "last_check_lines": self._controller.status.get("last_check_lines", []),
-            "check_history": self._controller.status.get("check_history", []),
-            "change_history": self._controller.status.get("change_history", []),
+        status = self._controller.status
+        attributes: dict[str, Any] = {
+            "last_reason": status.get("last_reason"),
+            "change_history": status.get("change_history", []),
         }
+        if self._controller.config.debug_check_log:
+            attributes["last_check_lines"] = status.get("last_check_lines", [])
+            attributes["check_history"] = status.get("check_history", [])
+        return attributes
 
 
 class SmartKwlTemperatureSensor(SmartKwlBaseEntity, SensorEntity):
-    """Mirror configured source temperature sensors."""
+    """Mirror a configured source temperature sensor; updates when the source changes."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
         self,
@@ -181,6 +201,16 @@ class SmartKwlTemperatureSensor(SmartKwlBaseEntity, SensorEntity):
     ) -> None:
         super().__init__(controller, entry, name, unique_suffix)
         self._source_entity = source_entity
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_state_change_event(self.hass, [self._source_entity], self._handle_source_change)
+        )
+
+    @callback
+    def _handle_source_change(self, _event: Event) -> None:
+        self.async_write_ha_state()
 
     @property
     def native_value(self) -> float | None:
@@ -194,41 +224,8 @@ class SmartKwlTemperatureSensor(SmartKwlBaseEntity, SensorEntity):
 
     @property
     def native_unit_of_measurement(self) -> str | None:
+        # Fall back to °C (the Vallox sources) so the temperature device class
+        # always has a valid unit, also while the source is not loaded yet.
         state = self.hass.states.get(self._source_entity)
-        if state is None:
-            return None
-        unit = state.attributes.get("unit_of_measurement")
-        return str(unit) if unit is not None else None
-
-
-class SmartKwlFilterSensor(SmartKwlBaseEntity, SensorEntity):
-    """Expose filter maintenance data as sensors."""
-
-    def __init__(
-        self,
-        controller: SmartKwlController,
-        entry: ConfigEntry,
-        name: str,
-        unique_suffix: str,
-        status_key: str,
-        unit: str | None = None,
-    ) -> None:
-        super().__init__(controller, entry, name, unique_suffix)
-        self._status_key = status_key
-        self._last_value: Any = None
-        if unit is not None:
-            self._attr_native_unit_of_measurement = unit
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        state = await self.async_get_last_state()
-        if state is not None and state.state not in {"unknown", "unavailable", "none"}:
-            self._last_value = state.state
-
-    @property
-    def native_value(self) -> Any:
-        value = self._controller.status.get(self._status_key)
-        if value is None:
-            return self._last_value
-        self._last_value = value
-        return value
+        unit = state.attributes.get("unit_of_measurement") if state is not None else None
+        return str(unit) if unit else UnitOfTemperature.CELSIUS

@@ -38,7 +38,6 @@ class SmartKwlMarkFiltersCleaned(ButtonEntity):
     def __init__(self, controller: SmartKwlController, entry: ConfigEntry) -> None:
         self._controller = controller
         self._attr_unique_id = f"{entry.entry_id}_mark_filters_cleaned"
-        self._attr_object_id = f"{DOMAIN}_filters_cleaned"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
@@ -60,7 +59,6 @@ class SmartKwlApplyManualOverride(ButtonEntity):
         self._controller = controller
         self._remove_listener = None
         self._attr_unique_id = f"{entry.entry_id}_apply_manual_override"
-        self._attr_object_id = f"{DOMAIN}_apply_manual_override"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
@@ -101,7 +99,6 @@ class SmartKwlCancelManualOverride(ButtonEntity):
         self._controller = controller
         self._remove_listener = None
         self._attr_unique_id = f"{entry.entry_id}_cancel_manual_override"
-        self._attr_object_id = f"{DOMAIN}_cancel_manual_override"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,

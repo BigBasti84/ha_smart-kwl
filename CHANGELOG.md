@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased] – Cleanup per code review decisions
+
+### Changed
+- A fan level change on the physical control unit now starts the same timed manual override as the dashboard button: fixed level, duration from the option "Override duration after a fan level change on the control unit" (`manual_increase_hold_hours`, default 2 h), survives HA restarts, cancel button returns to automatic. Increase and decrease behave the same (before: the level was only a floor). A new press replaces an active override.
+- Own fan writes are recognised by their `Context`; recalculations are serialized and coalesced (no overlapping writes to the unit).
+- Config is parsed once per setup.
+- Temperature mirror sensors update immediately when their source changes.
+- `sensor.check_log` state is now `<check timestamp> | <action line>` and changes on every check.
+- Filter "last cleaned" is stored timezone-aware (stored value is migrated).
+- New option "Debug: keep detailed check log" (default off).
+
+### Removed
+- Entities (see Dashboard notes), the bundled `dashboard/*.yaml` files and `www/smart_kwl_diagram.svg`, the option `filter_lifetime_entity` and the Vallox service-counter tracking, the unused external increase/decrease hold logic.
+
+### Dashboard notes
+- Removed `sensor.target_fan_percentage` – use `sensor.target_fan_level`.
+- Removed `sensor.humidity_low`, `sensor.humidity_high`, `sensor.co2_low`, `sensor.co2_high` – no replacement.
+- Removed `sensor.smart_kwl_filter_days_remaining`, `sensor.smart_kwl_filter_months_remaining`, `sensor.smart_kwl_filter_cleaning_status`, `sensor.smart_kwl_filter_lifetime_source` – use `sensor.smart_kwl_filter_days_since_cleaning`.
+- Removed `sensor.smart_kwl_manual_override_level` – use `number.smart_kwl_manual_override_level` (pending level) or `binary_sensor.smart_kwl_manual_override_active`.
+- Removed `sensor.smart_kwl_external_manual_hold` – hardware changes now show as `binary_sensor.smart_kwl_manual_override_active` = on.
+- Removed `fan.manual_fan_level` – use the manual override number/button entities.
+- `sensor.check_log`: removed attributes `target_level`, `default_level`, `base_level`, `summer_heat_active`; `last_check_lines` and `check_history` only exist when the debug option is on. Kept `last_reason` and `change_history`; `change_history` now has at most 5 entries with only the fields `at`, `before_level`, `after_level`, `reason` (removed `status`, `sensor_value`, `sensor_threshold`). The state format changed to `<timestamp> | <action line>` and changes on every check.
+- `sensor.check_log` attribute `last_reason`: `manual_hardware_override_floor`, `manual_external_increase_hold` and `manual_external_decrease_hold` no longer occur; a hardware change shows `manual_override`.
+- Added device/state classes: `sensor.humidity_combined` (humidity), `sensor.co2_combined` (CO2), `sensor.incoming_temperature`, `sensor.outgoing_temperature`, `sensor.outside_temperature`, `sensor.exhaust_temperature` (temperature), `sensor.smart_kwl_filter_days_since_cleaning` (duration, d); all measurement. States and units unchanged.
+- Removed bundled dashboard YAML files `dashboard/smart_kwl_checks_card.yaml`, `dashboard/smart_kwl_mushroom_dashboard*.yaml`.
+
 ## [0.5.2] - 2026-12-09 – Process test release
 
 ### Changed

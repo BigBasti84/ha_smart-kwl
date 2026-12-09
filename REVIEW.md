@@ -97,3 +97,44 @@ Summary: 20 of 32 entities are used. Of `sensor.check_log` only the attributes `
 10. **Bundled dashboards:** `dashboard/smart_kwl_checks_card.yaml` and `dashboard/smart_kwl_mushroom_dashboard*.yaml` (v1–v3) are old layouts and are obsolete with `wohnzimmer-display`. They can be removed from the repo; `custom_components/smart_kwl/www/smart_kwl_diagram.svg` too, if nothing else uses it.
 
 Net effect if 1–4 are accepted: 11 fewer entities and 6 fewer `check_log` attributes, with no visible change on `wohnzimmer-display`. A release with these removals needs "Dashboard notes" listing each removed entity and attribute.
+
+## (e) Cleanup per user decisions – status per item (2026-12-09, HANDOFF request 6, no release)
+
+Implemented on `main` without a tag. Released later together with any further changes; see `CHANGELOG.md` → `## [Unreleased]`.
+Checked with `python3 -m py_compile`, `json.tool`, and a local smoke test of the controller against stubbed HA objects (own write, hardware increase/decrease, HA-UI change, cancel, expiry, dashboard override, coalescing). **Not yet tested on the real Vallox unit** – the B1/B2/(c)6 timing should be watched after the next install.
+
+| Item | Status | Notes |
+|---|---|---|
+| B1 serialize/coalesce | done | `_async_recalculate` runs at most one recalculation at a time; requests during a run collapse into one follow-up run (forced if any request was). All fan writes (recalculation and "Apply Manual Override") share one `asyncio.Lock`. |
+| B2 Context for own writes | done | Every fan service call gets its own `Context`; its id is remembered (last 20). A fan state change with that context (or that parent) is never a hardware change. `user_id`/`parent_id` is still checked to tell the control unit (no user, no parent) apart from HA users/automations, which stay "not hardware" (as before). The `_last_commanded_level` and 30-second guards stay as a fallback, because the Vallox climate entity may report our level only with the next poll, which has a fresh context. |
+| B3 | moot | `fan.manual_fan_level` removed. |
+| B4 `_attr_object_id` | done | Removed from all platforms. Entity IDs are kept by the entity registry (unique_ids unchanged). |
+| B5 temperature mirrors | done | Each mirror tracks its source entity and updates immediately. Unit falls back to °C while the source is not loaded. |
+| B6 device/state classes | done | `sensor.humidity_combined` (humidity, %), `sensor.co2_combined` (CO2, ppm), the 4 temperature mirrors (temperature), `sensor.smart_kwl_filter_days_since_cleaning` (duration, d), all `state_class: measurement`. Not done for `number.smart_kwl_manual_override_duration` (the dashboard writes it with +/- buttons; a duration class would allow unit conversion in the UI). HA may offer to fix statistics metadata once. |
+| B7 debug check log | done | New option "Debug: keep detailed check log" (`debug_check_log`, default off). Only when on are `last_check_lines`/`check_history` built and exposed on `sensor.check_log`. The per-check detail strings are still formatted (cheap) but discarded when off. |
+| B8 timezone-aware `last_cleaned` | done | Stored with `dt_util.now()`; storage minor version 2 migrates naive values (interpreted as HA local time). Display format `DD-MM-YYYY` unchanged. |
+| B9 night mode | no change | Comment added in `_compute_target`: humidity/CO2 are intentionally ignored at night. |
+| (c) 1 | done | Removed `sensor.target_fan_percentage`, `sensor.humidity_low`, `sensor.humidity_high`, `sensor.co2_low`, `sensor.co2_high`. |
+| (c) 2 | done | Removed `sensor.smart_kwl_filter_days_remaining`, `sensor.smart_kwl_filter_months_remaining`, `sensor.smart_kwl_filter_cleaning_status`, `sensor.smart_kwl_filter_lifetime_source`, the service-counter tracking and the option `filter_lifetime_entity` (an old stored value is ignored). Kept `filter_days_since_cleaning`, `filter_last_cleaned`, `button.smart_kwl_filters_cleaned`. |
+| (c) 3 | done | Removed `sensor.smart_kwl_manual_override_level` and `sensor.smart_kwl_external_manual_hold`. |
+| (c) 4 | done | `sensor.check_log` attributes: only `last_reason` and `change_history` (max 5 entries, fields `at`, `before_level`, `after_level`, `reason`). State is now `<check timestamp> \| <action line>` (max 255 chars), so it changes on every check. |
+| (c) 5 | done | `fan.manual_fan_level` and the `fan` platform removed. |
+| (c) 6 hardware button = manual override | done | See below. Dead external increase/decrease hold branches removed. |
+| (c) 9 parse config once | done | `KwlConfig.from_entry` parses data/options once per setup (the entry reloads on every options change). |
+| (c) 10 bundled dashboards | done | Deleted `dashboard/*.yaml` and `custom_components/smart_kwl/www/smart_kwl_diagram.svg` (no code registered or referenced them; the integration `www/` folder is not served). README updated. |
+| extra | done | Registry entries of the removed entities are deleted at setup, so they do not stay as "unavailable". `strings.json`/`translations/en.json` were out of sync (options step lacked the summer-heat fields); now identical. |
+
+### (c) 6 – hardware button presses: difference to the behaviour since 0.1.29
+
+| | Before (0.1.29 – 0.5.2) | Now |
+|---|---|---|
+| Effect | "Floor": automation could raise above the selected level but not go below it | Fixed level, exactly like the dashboard override |
+| Duration | option `manual_override_default_hours` | option `manual_increase_hold_hours` (default 2 h; label now "Override duration after a fan level change on the control unit") |
+| Increase vs. decrease | both a floor | identical: timed override at the selected level |
+| Restart of HA | hold lost | override persisted and restored (same store as the dashboard override) |
+| Press while a dashboard override is active | ignored: the dashboard level was enforced again | the new press replaces the override (new level, new 2 h) |
+| `last_reason` | `manual_hardware_override_floor` or the automatic reason | `manual_override` |
+| Cancel button | worked | works (same path) |
+| `change_history` | entry with reason `manual_hardware_increase`/`_decrease` | unchanged |
+
+Remaining suggestion: `sensor.smart_kwl_manual_override_until` keeps showing its last value after an override ends (restore fallback in the sensor). The dashboard only shows it while the override is active, so it was left unchanged.
