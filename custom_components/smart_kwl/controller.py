@@ -6,11 +6,12 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
-from typing import Any, Callable
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -222,6 +223,7 @@ class SmartKwlController:
             self._unsub_post_start_check()
             self._unsub_post_start_check = None
 
+    @callback
     def _async_post_start_check(self, _now) -> None:
         """Re-run enforcement check shortly after startup/reload."""
         self._unsub_post_start_check = None
@@ -238,9 +240,13 @@ class SmartKwlController:
         return _remove
 
     @property
-    def status(self) -> dict[str, Any]:
-        """Return controller status for entity diagnostics."""
-        return dict(self._status)
+    def status(self) -> Mapping[str, Any]:
+        """Return a read-only view of the controller status for entity diagnostics.
+
+        A view instead of a copy: every entity reads this on each state write,
+        and copying the dict (with its history lists) each time is wasted work.
+        """
+        return MappingProxyType(self._status)
 
     def fan_state(self) -> State | None:
         """Return current fan state."""
@@ -414,7 +420,7 @@ class SmartKwlController:
         if self._filter_store is not None:
             await self._filter_store.async_mark_cleaned()
             self._update_filter_status()
-            self._notify_listeners()
+            self._notify()
 
     def _update_filter_status(self) -> None:
         """Recompute filter status from store data into _status dict."""
@@ -425,10 +431,12 @@ class SmartKwlController:
         lifetime_entity = self._config(CONF_FILTER_LIFETIME_ENTITY, DEFAULT_FILTER_LIFETIME_ENTITY)
 
         # Days since last cleaning
+        days_since: int | None = None
         if last_cleaned_str:
-            days_since = (now - datetime.fromisoformat(last_cleaned_str)).days
-        else:
-            days_since = None
+            try:
+                days_since = (now - datetime.fromisoformat(last_cleaned_str)).days
+            except (TypeError, ValueError):
+                days_since = None
 
         # Remaining lifetime from service-counter sensor (value in months remaining).
         months_remaining: float | None = None
@@ -473,13 +481,6 @@ class SmartKwlController:
         self._status["filter_days_remaining_life"] = days_remaining
         self._status["filter_cleaning_status"] = cleaning_status
         self._status["filter_lifetime_status"] = lifetime_status
-
-    def _notify_listeners(self) -> None:
-        for listener in list(self._listeners):
-            try:
-                listener()
-            except Exception:  # noqa: BLE001
-                pass
 
     async def async_set_manual_level(self, level: int) -> bool:
         """Set fan to a specific level immediately and record diagnostics."""
@@ -656,7 +657,7 @@ class SmartKwlController:
             self._status["manual_override_until"] = None
             detail_lines.append("manual_override | active=no | reason=expired")
             if self._override_store is not None:
-                self.hass.add_job(self._override_store.async_clear_override())
+                self.hass.async_create_task(self._override_store.async_clear_override())
 
         self._status["manual_override_active"] = False
         self._status["manual_override_level"] = None
@@ -750,11 +751,13 @@ class SmartKwlController:
     def _config(self, key: str, default: Any = None) -> Any:
         return self.entry.options.get(key, self.entry.data.get(key, default))
 
+    @callback
     def _schedule_recalculate(self, force: bool) -> None:
         """Schedule recalculation on the Home Assistant event loop."""
-        self.hass.add_job(self._async_recalculate(force=force))
+        self.hass.async_create_task(self._async_recalculate(force=force))
 
-    def _async_handle_state_event(self, event) -> None:
+    @callback
+    def _async_handle_state_event(self, event: Event) -> None:
         fan_entity = self._config(CONF_FAN_ENTITY)
         if fan_entity and event.data.get("entity_id") == fan_entity:
             new_state = event.data.get("new_state")
@@ -771,6 +774,9 @@ class SmartKwlController:
         await self._async_recalculate(force=False)
 
     async def _async_recalculate(self, force: bool) -> None:
+        # Keep filter day counters / remaining lifetime current; previously they
+        # were only computed at startup and when the "filters cleaned" button was pressed.
+        self._update_filter_status()
         evaluation = self._compute_target()
         if evaluation is None:
             return

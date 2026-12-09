@@ -25,10 +25,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a Smart KWL config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not unload_ok:
+        # Platforms are still loaded; keep the controller running for them.
+        return False
     controller: SmartKwlController | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if controller is not None:
         await controller.async_stop()
-    return unload_ok
+    return True
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -143,6 +143,10 @@ class SmartKwlDiagnosticSensor(SmartKwlBaseEntity, SensorEntity):
 class SmartKwlCheckLogSensor(SmartKwlBaseEntity, SensorEntity):
     """Expose the last 10 regular check results as text attributes."""
 
+    # Large, frequently changing debug lists: keep them in the live state for
+    # dashboards, but do not write them to the recorder database on every check.
+    _unrecorded_attributes = frozenset({"last_check_lines", "check_history", "change_history"})
+
     def __init__(self, controller: SmartKwlController, entry: ConfigEntry) -> None:
         super().__init__(controller, entry, "Check Log", "check_log")
 
