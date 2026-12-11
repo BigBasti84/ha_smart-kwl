@@ -20,6 +20,7 @@ from .const import (
     CONF_OUTGOING_TEMPERATURE_ENTITY,
     CONF_OUTSIDE_TEMPERATURE_ENTITY,
     DOMAIN,
+    prefixed_entity_id,
 )
 from .controller import SmartKwlController
 
@@ -88,6 +89,8 @@ class SmartKwlBaseEntity(RestoreEntity):
         self._controller = controller
         self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_{unique_suffix}"
+        # New installs get the prefixed id; existing registry entries keep theirs.
+        self.entity_id = prefixed_entity_id("sensor", unique_suffix)
         self._attr_name = name
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},

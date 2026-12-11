@@ -87,7 +87,7 @@ This per-sensor threshold wizard allows independent min/max values for each sens
 
 ## Check Log
 
-`sensor.check_log` changes on every check. Attributes: `last_reason` and `change_history` (last 5 level changes with `at`, `before_level`, `after_level`, `reason`). Turn on the option "Debug: keep detailed check log" to also get `last_check_lines` and `check_history`.
+`sensor.smart_kwl_check_log` changes on every check. Attributes: `last_reason` and `change_history` (last 5 level changes with `at`, `before_level`, `after_level`, `reason`). Turn on the option "Debug: keep detailed check log" to also get `last_check_lines` and `check_history`.
 
 ## Versioning and HACS Updates
 

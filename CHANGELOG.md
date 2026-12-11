@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0] - 2026-12-11 – Entity IDs with prefix smart_kwl_
+
+### Changed
+- Every entity of the integration now has an entity_id starting with `smart_kwl_`. On setup the existing entity registry entries of the 11 unprefixed entities are renamed (unique_ids unchanged, so history, statistics and entity settings stay). Only an entry whose entity_id is exactly the old default id is renamed; an entity the user renamed stays as it is. If the new id is already in use, the entity is not renamed and a warning is logged.
+- New installs get the prefixed entity_ids directly. Names, states, attributes and options are unchanged; no change to the ventilation control.
+
+### Added
+- Unit tests for the migration (old id → new id, idempotent, user-renamed id untouched, taken new id skipped) and for the entity_ids of new installs.
+
+### Dashboard notes
+- Renamed entities (old → new); dashboards, automations and scripts that use the old ids must be updated:
+
+  | old | new |
+  |---|---|
+  | `sensor.target_fan_level` | `sensor.smart_kwl_target_fan_level` |
+  | `sensor.humidity_combined` | `sensor.smart_kwl_humidity_combined` |
+  | `sensor.co2_combined` | `sensor.smart_kwl_co2_combined` |
+  | `sensor.check_log` | `sensor.smart_kwl_check_log` |
+  | `sensor.incoming_temperature` | `sensor.smart_kwl_incoming_temperature` |
+  | `sensor.outgoing_temperature` | `sensor.smart_kwl_outgoing_temperature` |
+  | `sensor.outside_temperature` | `sensor.smart_kwl_outside_temperature` |
+  | `sensor.exhaust_temperature` | `sensor.smart_kwl_exhaust_temperature` |
+  | `binary_sensor.ventilation_on` | `binary_sensor.smart_kwl_ventilation_on` |
+  | `binary_sensor.summer_mode_active` | `binary_sensor.smart_kwl_summer_mode_active` |
+  | `binary_sensor.night_mode_active` | `binary_sensor.smart_kwl_night_mode_active` |
+
+- No new or removed entities. Entities that already had the prefix are unchanged.
+
 ## [0.6.3] - 2026-12-11 – Control rules as pure functions with unit tests
 
 ### Changed

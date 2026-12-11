@@ -82,7 +82,7 @@ OWN_CONTEXT_MEMORY = 20
 # many seconds and then handled by ONE recalculation. Events of the fan entity
 # and user actions are never debounced.
 SENSOR_DEBOUNCE_SECONDS = 3
-# Status keys that only sensor.check_log shows. They change on every check and
+# Status keys that only sensor.smart_kwl_check_log shows. They change on every check and
 # must not make the other entities write their state again.
 CHECK_LOG_ONLY_STATUS_KEYS = frozenset(
     {"last_check_at", "last_action_line", "last_check_lines", "check_history"}
@@ -196,7 +196,7 @@ class SmartKwlController:
         self._last_level: int | None = None
         self._last_commanded_level: int | None = None
         self._listeners: list[Callable[[], None]] = []
-        # Listeners that are called on every notify (sensor.check_log).
+        # Listeners that are called on every notify (sensor.smart_kwl_check_log).
         self._always_listeners: list[Callable[[], None]] = []
         # What the entities showed at the last full notify (None = notify all).
         self._notified_snapshot: dict[str, Any] | None = None
@@ -322,7 +322,7 @@ class SmartKwlController:
 
         Listeners are called when the data shown by the entities has changed.
         With always=True the listener is called on every notify, also after an
-        unchanged check (sensor.check_log: its state contains last_check_at).
+        unchanged check (sensor.smart_kwl_check_log: its state contains last_check_at).
         """
         listeners = self._always_listeners if always else self._listeners
         listeners.append(listener)
@@ -935,7 +935,7 @@ class SmartKwlController:
 
     def _append_check_run(self, detail_lines: list[str], action_line: str) -> None:
         timestamp = dt_util.now().isoformat()
-        # last_check_at changes on every check; sensor.check_log uses it in its
+        # last_check_at changes on every check; sensor.smart_kwl_check_log uses it in its
         # state so the dashboard (triggers_update) re-renders after each check.
         self._status["last_check_at"] = timestamp
         self._status["last_action_line"] = action_line

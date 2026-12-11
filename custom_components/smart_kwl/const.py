@@ -2,6 +2,14 @@
 
 DOMAIN = "smart_kwl"
 
+# Every entity_id of the integration starts with this (domain.smart_kwl_<object id>).
+ENTITY_ID_PREFIX = "smart_kwl_"
+
+
+def prefixed_entity_id(platform_domain: str, object_id: str) -> str:
+    """Entity id a new install gets, e.g. sensor.smart_kwl_target_fan_level."""
+    return f"{platform_domain}.{ENTITY_ID_PREFIX}{object_id}"
+
 CONF_FAN_ENTITY = "fan_entity"
 CONF_HUMIDITY_SENSORS = "humidity_sensors"
 CONF_CO2_SENSORS = "co2_sensors"

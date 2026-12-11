@@ -217,7 +217,7 @@ def test_unchanged_check_updates_only_the_check_log():
         assert calls == {"entity": 1, "check_log": 3}
         assert ctrl.status["last_check_at"] != first_check
 
-        hass.states.set(HUMIDITY, "50")  # shown by sensor.humidity_combined
+        hass.states.set(HUMIDITY, "50")  # shown by sensor.smart_kwl_humidity_combined
         await ctrl._async_recalculate(force=False)
         assert calls == {"entity": 2, "check_log": 4}
 
