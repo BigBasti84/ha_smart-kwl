@@ -9,6 +9,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Released: 2026-12-11
 - Changes and entity changes: `CHANGELOG.md` → `## [0.6.2]` → "Dashboard notes"
 - Home Assistant update entity: `update.smart_kwl_update`
+- Installed in HA (2026-12-11 19:03): OK – installed_version v0.6.2, one restart (about 19:00, integration loaded 19:01:35). Release and Validate workflows green (16 tests). `sensor.target_fan_level` (5), `sensor.check_log` (state changes on every check, last 19:02:30, `skipped_interval`), `sensor.humidity_combined` (34.81), `sensor.co2_combined` (836), `binary_sensor.smart_kwl_manual_override_active` (off), `number.smart_kwl_manual_override_level/_duration` (2 / 2), `sensor.smart_kwl_manual_override_until`, `sensor.smart_kwl_filter_days_since_cleaning` (6) and `sensor.smart_kwl_filter_last_cleaned` (04-12-2026) are available; `button.smart_kwl_cancel_manual_override` is unavailable by design (no active override). The fan followed a target change after the restart: `change_history` 19:01:44 level 2 → 5 (`co2_base_default`), `climate.vallox_rs485_ventilation_ventilation` fan_mode 5. No errors from smart_kwl in the system log; only the 2 known startup warnings (`sensor.weather_station_kohlendioxid`, `climate.vallox_rs485_ventilation_ventilation` not loaded yet). Entities without a change keep their `last_updated` from the start (19:01:35) as intended.
 
 ## Code requests
 
