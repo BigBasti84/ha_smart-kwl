@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.3] - 2026-12-11 – Control rules as pure functions with unit tests
+
+### Changed
+- The control rules (base/away level, summer heat, humidity and CO2 demand, night mode, manual override expiry) moved from `SmartKwlController._compute_target` into the new module `rules.py` as pure functions without Home Assistant imports. The controller only reads the sensor states and calls them. Structure change only: same target levels, reasons, check log texts, `change_history`, entity IDs, states, attributes, options and stored data.
+
+### Added
+- Characterization tests that pin the 0.6.2 behaviour of the control rules through the controller (written and passing before the refactor) and unit tests per rule (missing/unavailable/invalid sensors, values exactly on a threshold, night window over midnight, override expiry); run in the Validate workflow.
+
+### Dashboard notes
+- No new, renamed or removed entities.
+
 ## [0.6.2] - 2026-12-11 – Debounce sensor events, write entities only on change
 
 ### Changed

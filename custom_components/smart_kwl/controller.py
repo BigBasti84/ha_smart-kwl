@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -54,6 +54,21 @@ from .const import (
 )
 from .filter_store import FilterStore, parse_last_cleaned
 from .override_store import OverrideStore
+from .rules import (
+    OVERRIDE_ACTIVE,
+    OVERRIDE_EXPIRED,
+    ControlDecision,
+    ControlEvaluation,
+    RuleInputs,
+    SensorGroupResult,
+    SensorReading,
+    SensorThreshold,
+    apply_manual_override,
+    compute_target,
+    evaluate_sensor_group,
+    level_to_percentage,
+    percentage_to_level,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,34 +87,6 @@ SENSOR_DEBOUNCE_SECONDS = 3
 CHECK_LOG_ONLY_STATUS_KEYS = frozenset(
     {"last_check_at", "last_action_line", "last_check_lines", "check_history"}
 )
-
-
-@dataclass(slots=True)
-class ControlDecision:
-    """Computed ventilation target."""
-
-    level: int
-    percentage: int
-    reason: str
-    sensor_value: float | None = None
-    sensor_threshold: float | None = None
-
-
-@dataclass(slots=True)
-class ControlEvaluation:
-    """Full control evaluation with details for diagnostics."""
-
-    decision: ControlDecision
-    detail_lines: list[str]
-
-
-@dataclass(slots=True, frozen=True)
-class SensorThreshold:
-    """One configured humidity/CO2 sensor with its scaling range."""
-
-    entity_id: str
-    minimum: float
-    maximum: float
 
 
 @dataclass(slots=True, frozen=True)
@@ -608,30 +595,20 @@ class SmartKwlController:
         detail_lines: list[str],
     ) -> ControlDecision:
         """Apply an active timed manual override (dashboard or hardware) to the automation decision."""
-        if self._manual_override_until is None or self._manual_override_level is None:
-            return decision
-
-        min_level, max_level = self.level_bounds()
-        if now < self._manual_override_until:
-            target_level = max(min_level, min(max_level, self._manual_override_level))
+        result = apply_manual_override(
+            decision, self._manual_override_level, self._manual_override_until, now, *self.level_bounds()
+        )
+        if result.state == OVERRIDE_ACTIVE:
             self._status["manual_override_active"] = True
-            self._status["manual_override_level"] = target_level
+            self._status["manual_override_level"] = result.level
             self._status["manual_override_until"] = self._manual_override_until.isoformat()
-            detail_lines.append(
-                "manual_override | active=yes | level=%s | until=%s"
-                % (target_level, self._manual_override_until.isoformat())
-            )
-            return ControlDecision(
-                level=target_level,
-                percentage=self._level_to_percentage(target_level, max_level),
-                reason="manual_override",
-            )
-
-        self._clear_override_state()
-        detail_lines.append("manual_override | active=no | reason=expired")
-        if self._override_store is not None:
-            self.hass.async_create_task(self._override_store.async_clear_override())
-        return decision
+            detail_lines.append(result.detail_line)
+        elif result.state == OVERRIDE_EXPIRED:
+            self._clear_override_state()
+            detail_lines.append(result.detail_line)
+            if self._override_store is not None:
+                self.hass.async_create_task(self._override_store.async_clear_override())
+        return result.decision
 
     @callback
     def _schedule_recalculate(self, force: bool) -> None:
@@ -798,187 +775,47 @@ class SmartKwlController:
             _finish(after_level, after_percentage, "verification_failed")
 
     def _compute_target(self) -> ControlEvaluation | None:
+        """Collect the inputs from the HA states and evaluate the rules (rules.py)."""
         cfg = self.config
-        min_level = cfg.min_level
-        max_level = cfg.max_level
-        default_level = cfg.default_level
-
-        if min_level > max_level:
+        if cfg.min_level > cfg.max_level:
             return None
 
-        away_sensor = self._state(cfg.away_sensor, warn_unavailable=False) if cfg.away_enabled else None
-        away_active = cfg.away_enabled and away_sensor is not None and away_sensor.state == STATE_ON
-
-        base_level = cfg.away_level if away_active else default_level
-        base_level = max(min_level, min(max_level, base_level))
-
-        summer_heat_delta = cfg.summer_heat_delta
-        summer_heat_level = max(min_level, min(max_level, cfg.summer_heat_level))
-        outside_state = self._state(cfg.outside_entity, warn_unavailable=False)
-        incoming_state = self._state(cfg.incoming_entity, warn_unavailable=False)
-        outside_temp = self._float_state(outside_state) if outside_state is not None else None
-        incoming_temp = self._float_state(incoming_state) if incoming_state is not None else None
-        summer_heat_active = False
-        if not away_active and outside_temp is not None and incoming_temp is not None:
-            summer_heat_active = (outside_temp - incoming_temp) > summer_heat_delta
-            if summer_heat_active:
-                base_level = min(base_level, summer_heat_level)
-
-        detail_lines: list[str] = []
-        detail_lines.append(
-            "summer_heat_check | outside=%s | incoming=%s | delta=%.2f | threshold=%.2f | active=%s | base_level=%s"
-            % (
-                "%.2f" % outside_temp if outside_temp is not None else "unavailable",
-                "%.2f" % incoming_temp if incoming_temp is not None else "unavailable",
-                (outside_temp - incoming_temp) if outside_temp is not None and incoming_temp is not None else 0.0,
-                summer_heat_delta,
-                "yes" if summer_heat_active else "no",
-                base_level,
-            )
+        inputs = RuleInputs(
+            away_state=self._state_value(cfg.away_sensor) if cfg.away_enabled else None,
+            outside_state=self._state_value(cfg.outside_entity),
+            incoming_state=self._state_value(cfg.incoming_entity),
+            humidity=self._evaluate_sensor_group("humidity", cfg.humidity_sensors),
+            co2=self._evaluate_sensor_group("co2", cfg.co2_sensors),
+            summer_mode_state=self._state_value(cfg.summer_mode_sensor),
+            local_time=dt_util.now().time(),
         )
-        humidity_ratio, humidity_lines, humidity_current, _humidity_low, humidity_high = self._evaluate_sensor_group(
-            "humidity", cfg.humidity_sensors
-        )
-        co2_ratio, co2_lines, co2_current, _co2_low, co2_high = self._evaluate_sensor_group("co2", cfg.co2_sensors)
-        detail_lines.extend(humidity_lines)
-        detail_lines.extend(co2_lines)
+        result = compute_target(cfg, inputs)
+        if result is None:
+            return None
 
-        self._status["humidity_combined"] = humidity_current
-        self._status["co2_combined"] = co2_current
-
-        demand_ratio = max(humidity_ratio, co2_ratio)
-
-        sensor_reason = "idle"
-        if humidity_ratio >= co2_ratio and humidity_ratio > 0:
-            sensor_reason = "humidity"
-        elif co2_ratio > 0:
-            sensor_reason = "co2"
-
-        target_level = base_level + int(round(demand_ratio * (max_level - base_level)))
-        target_level = max(min_level, min(max_level, target_level))
-        base_label = "away" if away_active else "default"
-        reason = f"{sensor_reason}_base_{base_label}"
-        if target_level <= base_level:
-            reason = f"summer_heat_base_{base_label}" if summer_heat_active else f"idle_base_{base_label}"
-        detail_lines.append(
-            "summary | base_level=%s | humidity_ratio=%.2f | co2_ratio=%.2f | demand_ratio=%.2f | pre_night_level=%s"
-            % (base_level, humidity_ratio, co2_ratio, demand_ratio, target_level)
-        )
-
-        summer_state = self._state(cfg.summer_mode_sensor, warn_unavailable=False)
-        summer_active = summer_state is not None and summer_state.state == STATE_ON
-        self._status["summer_mode_active"] = summer_active
-        detail_lines.append(
-            "summer_check | sensor=%s | active=%s"
-            % (cfg.summer_mode_sensor or "none", "yes" if summer_active else "no")
-        )
-
-        night_active = self._is_night_active()
-        self._status["night_mode_active"] = night_active
-        if night_active:
-            # Intentional (user decision on REVIEW.md B9): at night the target is
-            # the fixed night/default level; humidity and CO2 demand is ignored so
-            # the fan does not get louder during the night.
-            night_target = default_level
-            if summer_active:
-                night_target = cfg.night_summer_level
-                reason = "night_summer"
-                detail_lines.append("night_check | active=yes | summer_mode=on")
-            else:
-                reason = "night"
-                detail_lines.append("night_check | active=yes | summer_mode=off")
-
-            night_max = max(min_level, min(max_level, cfg.night_max_level))
-            night_target = max(min_level, min(night_max, night_target))
-            target_level = night_target
-            detail_lines.append("night_result | target_level=%s | night_max=%s" % (target_level, night_max))
-        else:
-            detail_lines.append("night_check | active=no")
-
-        target_percentage = self._level_to_percentage(target_level, max_level)
-        detail_lines.append("target | level=%s | percentage=%s | reason=%s" % (target_level, target_percentage, reason))
-
-        sensor_value: float | None = None
-        sensor_threshold: float | None = None
-        if target_level > base_level and sensor_reason == "humidity":
-            sensor_value = humidity_current
-            sensor_threshold = humidity_high
-        elif target_level > base_level and sensor_reason == "co2":
-            sensor_value = co2_current
-            sensor_threshold = co2_high
-
-        return ControlEvaluation(
-            decision=ControlDecision(
-                level=target_level,
-                percentage=target_percentage,
-                reason=reason,
-                sensor_value=sensor_value,
-                sensor_threshold=sensor_threshold,
-            ),
-            detail_lines=detail_lines,
-        )
-
-    def _is_night_active(self) -> bool:
-        cfg = self.config
-        if not cfg.night_enabled:
-            return False
-
-        start = cfg.night_start
-        end = cfg.night_end
-        now = dt_util.now().time()
-
-        if start <= end:
-            return start <= now < end
-        return now >= start or now < end
+        self._status["humidity_combined"] = result.humidity_combined
+        self._status["co2_combined"] = result.co2_combined
+        self._status["summer_mode_active"] = result.summer_mode_active
+        self._status["night_mode_active"] = result.night_mode_active
+        return result.evaluation
 
     def _evaluate_sensor_group(
         self,
         kind: str,
         sensors: tuple[SensorThreshold, ...],
-    ) -> tuple[float, list[str], float | None, float | None, float | None]:
-        ratio = 0.0
-        lines: list[str] = []
-        combined_value: float | None = None
-        combined_low: float | None = None
-        combined_high: float | None = None
-
+    ) -> SensorGroupResult:
+        """Read the group's sensors (warns once per missing/unavailable or invalid sensor) and evaluate them."""
+        readings = []
         for sensor in sensors:
-            entity_id = sensor.entity_id
-            min_v = sensor.minimum
-            max_v = sensor.maximum
-            state = self._state(entity_id)
-            if state is None:
-                lines.append(
-                    "%s_check | sensor=%s | min=%.2f | max=%.2f | measured=unavailable | result=skipped"
-                    % (kind, entity_id, min_v, max_v)
-                )
-                continue
-
-            value = self._float_state(state)
-            if value is None:
-                self._warn_invalid_once(entity_id, f"Entity {entity_id} has non-numeric state '{state.state}'. Falling back to ignore this sensor until valid.")
-                lines.append(
-                    "%s_check | sensor=%s | min=%.2f | max=%.2f | measured=%s | result=invalid"
-                    % (kind, entity_id, min_v, max_v, state.state)
-                )
-                continue
-
-            sensor_ratio = self._scale_to_unit(value, min_v, max_v)
-            ratio = max(ratio, sensor_ratio)
-            if combined_value is None or sensor_ratio >= ratio:
-                combined_value = value
-                combined_low = min_v
-                combined_high = max_v
-            lines.append(
-                "%s_check | sensor=%s | min=%.2f | max=%.2f | measured=%.2f | result=%.2f"
-                % (kind, entity_id, min_v, max_v, value, sensor_ratio)
+            state = self._state(sensor.entity_id)
+            readings.append(SensorReading(sensor, state.state if state is not None else None))
+        result = evaluate_sensor_group(kind, readings)
+        for entity_id, raw_state in result.invalid:
+            self._warn_invalid_once(
+                entity_id,
+                f"Entity {entity_id} has non-numeric state '{raw_state}'. Falling back to ignore this sensor until valid.",
             )
-
-        if not lines:
-            lines.append("%s_check | sensor=none | result=not_configured" % kind)
-
-        lines.append("%s_check | group_worst_result=%.2f" % (kind, ratio))
-        return ratio, lines, combined_value, combined_low, combined_high
+        return result
 
     async def _apply_fan_level_with_verification(self, decision: ControlDecision) -> bool:
         fan_entity = self.config.fan_entity
@@ -1197,15 +1034,11 @@ class SmartKwlController:
 
     @staticmethod
     def _percentage_to_level(percentage: int | None, max_level: int) -> int | None:
-        if percentage is None or max_level <= 0:
-            return None
-        return max(0, min(max_level, int(round((percentage / 100) * max_level))))
+        return percentage_to_level(percentage, max_level)
 
     @staticmethod
     def _level_to_percentage(level: int, max_level: int) -> int:
-        if max_level <= 0:
-            return 0
-        return max(1, min(100, int(round((level / max_level) * 100))))
+        return level_to_percentage(level, max_level)
 
     def _state(self, entity_id: str | None, warn_unavailable: bool = True) -> State | None:
         if not entity_id:
@@ -1221,6 +1054,11 @@ class SmartKwlController:
             return None
         self._clear_unavailable_warning(entity_id)
         return state
+
+    def _state_value(self, entity_id: str | None) -> str | None:
+        """State string of an entity, None if missing/unknown/unavailable (no warning)."""
+        state = self._state(entity_id, warn_unavailable=False)
+        return state.state if state is not None else None
 
     def _warn_unavailable_once(self, entity_id: str, message: str) -> None:
         if entity_id in self._warned_unavailable:
@@ -1239,20 +1077,3 @@ class SmartKwlController:
 
     def _clear_invalid_warning(self, entity_id: str) -> None:
         self._warned_invalid.discard(entity_id)
-
-    @staticmethod
-    def _float_state(state: State) -> float | None:
-        try:
-            return float(state.state)
-        except (TypeError, ValueError):
-            return None
-
-    @staticmethod
-    def _scale_to_unit(value: float, minimum: float, maximum: float) -> float:
-        if maximum <= minimum:
-            return 1.0 if value >= maximum else 0.0
-        if value <= minimum:
-            return 0.0
-        if value >= maximum:
-            return 1.0
-        return (value - minimum) / (maximum - minimum)
