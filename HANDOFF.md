@@ -9,6 +9,7 @@ Shared between Claude Code (code changes and releases) and Claude Cowork (instal
 - Released: 2026-12-11
 - Changes and entity changes: `CHANGELOG.md` → `## [0.7.0]` → "Dashboard notes"
 - Home Assistant update entity: `update.smart_kwl_update`
+- Installed in HA (2026-12-11 23:46): OK – installed_version v0.7.0, one restart (23:43, HA back 23:44:04, integration loaded 23:44:16). Release and Validate workflows green (73 tests; Release run https://github.com/BigBasti84/ha_smart-kwl/actions/runs/48891305661). Migration: all 11 entities renamed, all 20 entities of the config entry now `smart_kwl_`-prefixed; none of the 11 old ids exists any more (404). States same as before the restart: `sensor.smart_kwl_target_fan_level` 2, `sensor.smart_kwl_humidity_combined` 33.44, `sensor.smart_kwl_co2_combined` 666.0, temperatures incoming/outgoing/outside/exhaust 18.0/22.0/5.0/6.0, `binary_sensor.smart_kwl_ventilation_on` on, `_summer_mode_active` off, `_night_mode_active` off. `sensor.smart_kwl_check_log` updates on every check (23:44:32 → 23:46:10, `idle_base_default`); fan_mode 2 = target 2. No errors from smart_kwl; only the usual startup warnings (`sensor.weather_station_kohlendioxid`, `climate.vallox_rs485_ventilation_ventilation` not loaded yet). **Open for Claude chat:** dashboards, JS resources, automations and scripts still have to be switched to the new ids (not done in this run, as requested).
 
 ## Code requests
 
