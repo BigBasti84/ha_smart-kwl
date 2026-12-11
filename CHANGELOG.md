@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.2] - 2026-12-11 – Debounce sensor events, write entities only on change
+
+### Changed
+- State changes of the humidity, CO2, away and summer-mode sensors are collected for 3 seconds (`SENSOR_DEBOUNCE_SECONDS`) and handled by one recalculation instead of one recalculation per sensor update. A reaction to a sensor change can therefore start up to 3 seconds later. Changes of the fan entity (control unit / manual change detection), the buttons, the number entities, the periodic check and the check after start are handled immediately as before. A running recalculation covers the collected events; a pending window is cancelled when the integration is stopped.
+- Entities write their state only when the data they show has changed (status values, override state, filter values, fan on/off). An unchanged check no longer writes every entity again. `sensor.check_log` still updates on every check (its state contains the check time); the temperature mirror sensors still update from their source sensors.
+- No change to the ventilation control: same target levels, manual and hardware override handling, night/away/summer rules, verification and retry.
+
+### Added
+- Unit tests for the controller (debounce, immediate fan events, hardware override detection, updates only on change); run in the Validate workflow.
+
+### Dashboard notes
+- No new, renamed or removed entities.
+- `sensor.check_log` still changes its state on every check (re-render trigger). The other entities now get a new `last_updated` only when their value or attributes change.
+
 ## [0.6.1] - 2026-12-09 – Fix sensor load error
 
 ### Fixed

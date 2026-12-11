@@ -63,6 +63,15 @@ CHANGE_HISTORY_SIZE = 5
 CHECK_HISTORY_SIZE = 10
 # Contexts of our own fan writes that are remembered for origin detection.
 OWN_CONTEXT_MEMORY = 20
+# State events of the humidity/CO2/away/summer sensors are collected for this
+# many seconds and then handled by ONE recalculation. Events of the fan entity
+# and user actions are never debounced.
+SENSOR_DEBOUNCE_SECONDS = 3
+# Status keys that only sensor.check_log shows. They change on every check and
+# must not make the other entities write their state again.
+CHECK_LOG_ONLY_STATUS_KEYS = frozenset(
+    {"last_check_at", "last_action_line", "last_check_lines", "check_history"}
+)
 
 
 @dataclass(slots=True)
@@ -195,10 +204,15 @@ class SmartKwlController:
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_interval: CALLBACK_TYPE | None = None
         self._unsub_post_start_check: CALLBACK_TYPE | None = None
+        self._unsub_debounce: CALLBACK_TYPE | None = None
         self._last_apply: datetime | None = None
         self._last_level: int | None = None
         self._last_commanded_level: int | None = None
         self._listeners: list[Callable[[], None]] = []
+        # Listeners that are called on every notify (sensor.check_log).
+        self._always_listeners: list[Callable[[], None]] = []
+        # What the entities showed at the last full notify (None = notify all).
+        self._notified_snapshot: dict[str, Any] | None = None
         self._warned_unavailable: set[str] = set()
         self._warned_invalid: set[str] = set()
         self._filter_store: FilterStore | None = None
@@ -308,6 +322,7 @@ class SmartKwlController:
         if self._unsub_post_start_check is not None:
             self._unsub_post_start_check()
             self._unsub_post_start_check = None
+        self._cancel_debounce()
 
     @callback
     def _async_post_start_check(self, _now) -> None:
@@ -315,13 +330,21 @@ class SmartKwlController:
         self._unsub_post_start_check = None
         self._schedule_recalculate(force=True)
 
-    def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
-        """Register a callback for state updates used by info entities."""
-        self._listeners.append(listener)
+    def add_listener(self, listener: Callable[[], None], always: bool = False) -> Callable[[], None]:
+        """Register a callback for state updates used by info entities.
+
+        Listeners are called when the data shown by the entities has changed.
+        With always=True the listener is called on every notify, also after an
+        unchanged check (sensor.check_log: its state contains last_check_at).
+        """
+        listeners = self._always_listeners if always else self._listeners
+        listeners.append(listener)
+        # A new entity must get the next update in any case.
+        self._notified_snapshot = None
 
         def _remove() -> None:
-            if listener in self._listeners:
-                self._listeners.remove(listener)
+            if listener in listeners:
+                listeners.remove(listener)
 
         return _remove
 
@@ -490,7 +513,25 @@ class SmartKwlController:
         self._status["filter_last_cleaned"] = formatted
         self._status["filter_days_since_cleaning"] = days_since
 
+    def _entity_snapshot(self) -> dict[str, Any]:
+        """Return everything the entities show, except the check-log-only values."""
+        snapshot: dict[str, Any] = {
+            key: value for key, value in self._status.items() if key not in CHECK_LOG_ONLY_STATUS_KEYS
+        }
+        # binary_sensor "Ventilation On" shows the fan state itself.
+        fan_entity = self.config.fan_entity
+        fan_state = self.hass.states.get(fan_entity) if fan_entity else None
+        snapshot["_fan_state"] = fan_state.state if fan_state is not None else None
+        return snapshot
+
     def _notify(self) -> None:
+        """Update the entities: check-log listeners always, the others only on change."""
+        for listener in list(self._always_listeners):
+            listener()
+        snapshot = self._entity_snapshot()
+        if snapshot == self._notified_snapshot:
+            return
+        self._notified_snapshot = snapshot
         for listener in list(self._listeners):
             listener()
 
@@ -618,8 +659,29 @@ class SmartKwlController:
                     and context.parent_id is None
                 )
 
-        # State changes only queue recalculation; min interval applies writes.
+            # Fan changes (hardware/manual detection) are handled immediately.
+            # State changes only queue recalculation; min interval applies writes.
+            self._schedule_recalculate(force=False)
+            return
+
+        # Humidity/CO2/away/summer sensors: collect the events of a short
+        # window and run one recalculation for all of them. The window starts
+        # with the first event and is not extended by later ones.
+        if self._unsub_debounce is None:
+            self._unsub_debounce = async_call_later(
+                self.hass, SENSOR_DEBOUNCE_SECONDS, self._async_handle_debounce_elapsed
+            )
+
+    @callback
+    def _async_handle_debounce_elapsed(self, _now) -> None:
+        """Run the one recalculation for the sensor events of the last window."""
+        self._unsub_debounce = None
         self._schedule_recalculate(force=False)
+
+    def _cancel_debounce(self) -> None:
+        if self._unsub_debounce is not None:
+            self._unsub_debounce()
+            self._unsub_debounce = None
 
     async def _async_handle_interval_event(self, now) -> None:
         await self._async_recalculate(force=False)
@@ -648,6 +710,9 @@ class SmartKwlController:
             self._recalc_running = False
 
     async def _async_recalculate_once(self, force: bool) -> None:
+        # This run reads all current sensor states, so it also covers the
+        # sensor events collected so far (no await before the states are read).
+        self._cancel_debounce()
         # Keep the filter day counter current.
         self._update_filter_status()
         evaluation = self._compute_target()

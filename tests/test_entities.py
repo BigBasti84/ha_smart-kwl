@@ -16,6 +16,7 @@ from conftest import binary_sensor, button, const, number, sensor
 class FakeController:
     def __init__(self) -> None:
         self.listeners = []
+        self.always_listeners = []
         self.status = {
             "target_level": 2,
             "manual_override_active": False,
@@ -25,8 +26,10 @@ class FakeController:
         }
         self.config = types.SimpleNamespace(debug_check_log=False)
 
-    def add_listener(self, listener):
+    def add_listener(self, listener, always=False):
         self.listeners.append(listener)
+        if always:
+            self.always_listeners.append(listener)
 
         def _remove():
             if listener in self.listeners:
@@ -128,6 +131,15 @@ def test_all_entities_add_update_remove():
         entity.hass = None
     assert controller.listeners == []
     controller.notify()
+
+
+def test_only_the_check_log_updates_on_every_check():
+    controller = FakeController()
+    hass, entities = _all_entities(controller)
+    for entity in entities:
+        _add(entity, hass, types.SimpleNamespace(state="5"))
+    owners = {type(listener.__self__).__name__ for listener in controller.always_listeners}
+    assert owners == {"SmartKwlCheckLogSensor"}
 
 
 def test_failed_add_leaves_no_listener():

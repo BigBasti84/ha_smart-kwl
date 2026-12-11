@@ -81,6 +81,8 @@ class SmartKwlBaseEntity(RestoreEntity):
     """Base entity for Smart KWL info entities."""
 
     _attr_has_entity_name = False
+    # False: the controller calls the entity only when the shown data changed.
+    _update_on_every_check = False
 
     def __init__(self, controller: SmartKwlController, entry: ConfigEntry, name: str, unique_suffix: str) -> None:
         self._controller = controller
@@ -99,7 +101,9 @@ class SmartKwlBaseEntity(RestoreEntity):
         await self._async_prepare()
         # Register last: if anything above raises, HA aborts adding the entity
         # and no listener may stay behind (it would run with hass = None).
-        self._remove_listener = self._controller.add_listener(self._handle_controller_update)
+        self._remove_listener = self._controller.add_listener(
+            self._handle_controller_update, always=self._update_on_every_check
+        )
 
     async def _async_prepare(self) -> None:
         """Subclass hook: restore state, subscribe to sources (before the controller listener)."""
@@ -171,6 +175,8 @@ class SmartKwlCheckLogSensor(SmartKwlBaseEntity, SensorEntity):
 
     # Keep the lists out of the recorder database; they stay in the live state.
     _unrecorded_attributes = frozenset({"last_check_lines", "check_history", "change_history"})
+    # The state contains last_check_at and must update on every check.
+    _update_on_every_check = True
 
     def __init__(self, controller: SmartKwlController, entry: ConfigEntry) -> None:
         super().__init__(controller, entry, "Check Log", "check_log")
